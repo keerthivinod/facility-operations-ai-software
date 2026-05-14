@@ -1,0 +1,136 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// In Next.js, sqlite is a good choice for starting.
+// In prisma v7 Prisma 7 uses prisma.config.ts instead of DATABASE_URL environment variable for sqlite by default.
+// But we will stick to environment variable style for this simple schema
+datasource db {
+  provider = "sqlite"
+}
+
+// Tenants: Organization-level data segregation
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users            User[]
+  assets           Asset[]
+  tickets          Ticket[]
+  maintenanceTasks MaintenanceTask[]
+  inventoryItems   InventoryItem[]
+  documents        Document[]
+}
+
+// Users: Role-based access control (Facility Manager, Technician, Management)
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  role      String   @default("Technician") // Facility Manager, Technician, Management
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignedTickets Ticket[] @relation("AssignedTickets")
+  createdTickets  Ticket[] @relation("CreatedTickets")
+}
+
+// Assets: Equipment tracking with maintenance schedules and AMC contracts
+model Asset {
+  id              String    @id @default(cuid())
+  name            String
+  type            String // Power, Plumbing, HVAC, Electrical
+  status          String    @default("Operational")
+  criticality     String    @default("Medium") // Critical, High, Medium, Low
+  lastMaintenance DateTime?
+  nextMaintenance DateTime?
+  parentId        String?
+  parent          Asset?    @relation("AssetHierarchy", fields: [parentId], references: [id])
+  children        Asset[]   @relation("AssetHierarchy")
+
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tickets          Ticket[]
+  maintenanceTasks MaintenanceTask[]
+}
+
+// Tickets: Issue tracking and resolution workflows
+model Ticket {
+  id          String @id @default(cuid())
+  title       String
+  description String
+  status      String @default("Open") // Open, In-Progress, Resolved, Closed
+  priority    String @default("Medium") // Critical, High, Medium, Low
+
+  assetId String?
+  asset   Asset?  @relation(fields: [assetId], references: [id])
+
+  creatorId String
+  creator   User   @relation("CreatedTickets", fields: [creatorId], references: [id])
+
+  assigneeId String?
+  assignee   User?   @relation("AssignedTickets", fields: [assigneeId], references: [id])
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Documents: Centralized file storage for certificates and manuals
+model Document {
+  id         String    @id @default(cuid())
+  title      String
+  category   String // Medical, Industrial, General
+  fileUrl    String
+  validUntil DateTime?
+  status     String    @default("Valid") // Valid, Expiring Soon, Expired
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Maintenance Tasks: Scheduled preventive maintenance
+model MaintenanceTask {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  dueDate     DateTime
+  status      String   @default("Pending") // Pending, Completed, Overdue
+
+  assetId String
+  asset   Asset  @relation(fields: [assetId], references: [id])
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Inventory: Spare parts and consumables tracking
+model InventoryItem {
+  id           String @id @default(cuid())
+  name         String
+  category     String
+  quantity     Int    @default(0)
+  unit         String @default("pcs")
+  minThreshold Int    @default(5)
+
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
